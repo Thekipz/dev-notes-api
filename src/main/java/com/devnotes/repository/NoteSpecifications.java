@@ -43,9 +43,9 @@ public final class NoteSpecifications {
             }
 
             if (keyword != null && !keyword.isBlank()) {
-                String pattern = "%" + keyword.trim().toLowerCase() + "%";
-                Predicate titleMatch = cb.like(cb.lower(root.get("title")), pattern);
-                Predicate contentMatch = cb.like(cb.lower(root.get("content")), pattern);
+                String pattern = "%" + escapeLike(keyword.trim().toLowerCase()) + "%";
+                Predicate titleMatch = cb.like(cb.lower(root.get("title")), pattern, '\\');
+                Predicate contentMatch = cb.like(cb.lower(root.get("content")), pattern, '\\');
                 predicates.add(cb.or(titleMatch, contentMatch));
             }
 
@@ -59,5 +59,12 @@ public final class NoteSpecifications {
 
             return cb.and(predicates.toArray(Predicate[]::new));
         };
+    }
+
+    private static String escapeLike(String value) {
+        return value
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 }

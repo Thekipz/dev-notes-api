@@ -20,7 +20,7 @@ public class Team {
     private String name;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private Instant createdAt = Instant.now();
+    private Instant createdAt;
 
     protected Team() {
     }

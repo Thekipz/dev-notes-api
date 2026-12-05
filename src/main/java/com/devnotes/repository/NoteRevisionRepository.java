@@ -10,7 +10,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface NoteRevisionRepository extends JpaRepository<NoteRevision, Long> {
 
-    Page<NoteRevision> findByNoteIdOrderByRevisionNumberDesc(Long noteId, Pageable pageable);
+    Page<NoteRevision> findByNoteId(Long noteId, Pageable pageable);
 
     Optional<NoteRevision> findByNoteIdAndRevisionNumber(Long noteId, Long revisionNumber);
 

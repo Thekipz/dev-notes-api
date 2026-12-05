@@ -41,7 +41,7 @@ public class NoteRevision {
     @Column(nullable = false, updatable = false, length = 20)
     private NoteVisibility visibility;
 
-    @Column(name = "tags_snapshot", nullable = false, updatable = false, length = 1000)
+    @Column(name = "tags_snapshot", nullable = false, updatable = false, length = 1050)
     private String tagsSnapshot;
 
     @ManyToOne(fetch = FetchType.EAGER, optional = false)

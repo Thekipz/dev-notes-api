@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.TreeSet;
+import org.hibernate.annotations.BatchSize;
 
 @Entity
 @Table(name = "notes")
@@ -49,6 +50,7 @@ public class Note {
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "note_tags", joinColumns = @JoinColumn(name = "note_id"))
     @Column(name = "tag", nullable = false, length = 50)
+    @BatchSize(size = 50)
     private Set<String> tags = new TreeSet<>();
 
     @Version
@@ -84,18 +86,26 @@ public class Note {
         this.content = content;
         this.visibility = visibility;
         setTags(tags);
-        this.updatedAt = Instant.now();
+        this.updatedAt = nextUpdatedAt();
     }
 
     public void softDelete() {
-        Instant now = Instant.now();
-        this.deletedAt = now;
-        this.updatedAt = now;
+        Instant next = nextUpdatedAt();
+        this.deletedAt = next;
+        this.updatedAt = next;
     }
 
     public void undelete() {
         this.deletedAt = null;
-        this.updatedAt = Instant.now();
+        this.updatedAt = nextUpdatedAt();
+    }
+
+    private Instant nextUpdatedAt() {
+        // Ensure updatedAt always advances so Hibernate increments @Version even within the same microsecond.
+        Instant now = Instant.now();
+        return (this.updatedAt != null && !now.isAfter(this.updatedAt))
+                ? this.updatedAt.plusNanos(1000)
+                : now;
     }
 
     public boolean isDeleted() {
@@ -117,7 +127,8 @@ public class Note {
     public boolean canBeEditedBy(Long userId, Long callerTeamId) {
         return switch (visibility) {
             case PRIVATE -> isOwnedBy(userId);
-            case TEAM, PUBLIC -> isOwnedBy(userId) || team.getId().equals(callerTeamId);
+            case TEAM -> team.getId().equals(callerTeamId);
+            case PUBLIC -> isOwnedBy(userId) || team.getId().equals(callerTeamId);
         };
     }
 

@@ -1,0 +1,1 @@
+ALTER TABLE note_revisions ALTER COLUMN tags_snapshot SET DATA TYPE VARCHAR(1050);

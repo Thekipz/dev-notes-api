@@ -9,6 +9,7 @@ import com.devnotes.domain.NoteRevision;
 import com.devnotes.domain.NoteVisibility;
 import com.devnotes.domain.User;
 import com.devnotes.exception.ForbiddenOperationException;
+import com.devnotes.exception.InvalidSortException;
 import com.devnotes.exception.PreconditionFailedException;
 import com.devnotes.exception.PreconditionRequiredException;
 import com.devnotes.exception.ResourceNotFoundException;
@@ -18,13 +19,23 @@ import com.devnotes.repository.NoteSpecifications;
 import com.devnotes.repository.UserRepository;
 import com.devnotes.security.AuthenticatedUser;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class NoteService {
+
+    private static final String DEFAULT_INITIAL_SUMMARY = "Initial revision";
+    private static final String DEFAULT_UPDATE_SUMMARY = "Updated note";
+    private static final Pattern STRONG_ETAG_PATTERN = Pattern.compile("^\"[0-9]+\"$");
+    private static final Set<String> ALLOWED_NOTE_SORT_FIELDS =
+            Set.of("id", "title", "visibility", "createdAt", "updatedAt");
+    private static final Set<String> ALLOWED_REVISION_SORT_FIELDS =
+            Set.of("id", "revisionNumber", "createdAt");
 
     private final NoteRepository noteRepository;
     private final NoteRevisionRepository revisionRepository;
@@ -52,7 +63,7 @@ public class NoteService {
         Note saved = noteRepository.saveAndFlush(note);
 
         String summary = (request.changeSummary() == null || request.changeSummary().isBlank())
-                ? "Initial revision"
+                ? DEFAULT_INITIAL_SUMMARY
                 : request.changeSummary().trim();
         appendRevision(saved, owner, summary);
 
@@ -66,6 +77,7 @@ public class NoteService {
             String tag,
             NoteVisibility visibility,
             Pageable pageable) {
+        validateSort(pageable, ALLOWED_NOTE_SORT_FIELDS);
         return noteRepository.findAll(
                         NoteSpecifications.visibleActiveNotes(
                                 caller.userId(),
@@ -105,7 +117,7 @@ public class NoteService {
         Note saved = noteRepository.saveAndFlush(note);
 
         String summary = (request.changeSummary() == null || request.changeSummary().isBlank())
-                ? "Updated note"
+                ? DEFAULT_UPDATE_SUMMARY
                 : request.changeSummary().trim();
         appendRevision(saved, editor, summary);
 
@@ -118,7 +130,10 @@ public class NoteService {
         if (!note.isOwnedBy(caller.userId())) {
             throw new ForbiddenOperationException("Only the note owner can delete note " + noteId);
         }
-        if (ifMatchHeader != null && !ifMatchHeader.isBlank()) {
+        if (ifMatchHeader != null) {
+            if (ifMatchHeader.isBlank()) {
+                throw new PreconditionFailedException("If-Match header must not be blank");
+            }
             verifyIfMatch(ifMatchHeader, note.getVersion());
         }
         note.softDelete();
@@ -143,8 +158,9 @@ public class NoteService {
 
     @Transactional(readOnly = true)
     public Page<NoteRevisionResponse> listRevisions(AuthenticatedUser caller, Long noteId, Pageable pageable) {
+        validateSort(pageable, ALLOWED_REVISION_SORT_FIELDS);
         loadReadableActiveNote(caller, noteId);
-        return revisionRepository.findByNoteIdOrderByRevisionNumberDesc(noteId, pageable)
+        return revisionRepository.findByNoteId(noteId, pageable)
                 .map(NoteRevisionResponse::from);
     }
 
@@ -216,6 +232,14 @@ public class NoteService {
         revisionRepository.save(revision);
     }
 
+    private void validateSort(Pageable pageable, Set<String> allowedFields) {
+        for (Sort.Order order : pageable.getSort()) {
+            if (!allowedFields.contains(order.getProperty())) {
+                throw new InvalidSortException("Invalid sort property: " + order.getProperty());
+            }
+        }
+    }
+
     private void verifyIfMatch(String ifMatchHeader, Long currentVersion) {
         if (ifMatchHeader == null || ifMatchHeader.isBlank()) {
             throw new PreconditionRequiredException("If-Match header with current ETag is required");
@@ -224,20 +248,24 @@ public class NoteService {
         if ("*".equals(trimmed)) {
             return;
         }
-        if (trimmed.startsWith("W/")) {
-            trimmed = trimmed.substring(2).trim();
-        }
-        if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
-            trimmed = trimmed.substring(1, trimmed.length() - 1);
-        }
-        try {
-            long expectedVersion = Long.parseLong(trimmed);
-            if (!currentVersion.equals(expectedVersion)) {
-                throw new PreconditionFailedException(
-                        "ETag mismatch: expected version " + expectedVersion + " but current is " + currentVersion);
+        boolean matched = false;
+        for (String rawTag : trimmed.split(",", -1)) {
+            String tag = rawTag.trim();
+            if (!STRONG_ETAG_PATTERN.matcher(tag).matches()) {
+                throw new PreconditionFailedException("Invalid or weak If-Match ETag: " + ifMatchHeader);
             }
-        } catch (NumberFormatException ex) {
-            throw new PreconditionFailedException("Invalid If-Match ETag format: " + ifMatchHeader);
+            try {
+                long expectedVersion = Long.parseLong(tag.substring(1, tag.length() - 1));
+                if (currentVersion.equals(expectedVersion)) {
+                    matched = true;
+                }
+            } catch (NumberFormatException ex) {
+                throw new PreconditionFailedException("Invalid If-Match ETag format: " + ifMatchHeader);
+            }
+        }
+        if (!matched) {
+            throw new PreconditionFailedException(
+                    "ETag mismatch: If-Match " + ifMatchHeader + " does not match current version " + currentVersion);
         }
     }
 }

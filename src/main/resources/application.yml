@@ -23,6 +23,11 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  data:
+    web:
+      pageable:
+        max-page-size: 100
+        serialization-mode: via-dto
 
 app:
   jwt:

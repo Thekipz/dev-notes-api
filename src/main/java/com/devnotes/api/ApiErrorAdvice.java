@@ -4,16 +4,22 @@ import com.devnotes.exception.*;
 import jakarta.persistence.OptimisticLockException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.data.mapping.PropertyReferenceException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 @RestControllerAdvice
-public class ApiErrorAdvice {
+public class ApiErrorAdvice extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ResourceNotFoundException.class)
     public ProblemDetail onMissing(ResourceNotFoundException ex) {
@@ -28,6 +34,11 @@ public class ApiErrorAdvice {
     @ExceptionHandler(InvalidCredentialsException.class)
     public ProblemDetail onBadCredentials(InvalidCredentialsException ex) {
         return problem(HttpStatus.UNAUTHORIZED, "Authentication Failed", ex.getMessage());
+    }
+
+    @ExceptionHandler({PropertyReferenceException.class, InvalidSortException.class})
+    public ProblemDetail onInvalidSort(RuntimeException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "Bad Request", ex.getMessage());
     }
 
     @ExceptionHandler(PreconditionRequiredException.class)
@@ -47,15 +58,19 @@ public class ApiErrorAdvice {
         return problem(HttpStatus.PRECONDITION_FAILED, "Precondition Failed", detail);
     }
 
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ProblemDetail onValidationFailure(MethodArgumentNotValidException ex) {
+    @Override
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(
+            MethodArgumentNotValidException ex,
+            HttpHeaders headers,
+            HttpStatusCode status,
+            WebRequest request) {
         ProblemDetail body = problem(HttpStatus.BAD_REQUEST, "Validation Failed", "One or more fields are invalid");
         Map<String, String> fieldErrors = new LinkedHashMap<>();
         for (FieldError err : ex.getBindingResult().getFieldErrors()) {
             fieldErrors.putIfAbsent(err.getField(), err.getDefaultMessage());
         }
         body.setProperty("errors", fieldErrors);
-        return body;
+        return handleExceptionInternal(ex, body, headers, HttpStatus.BAD_REQUEST, request);
     }
 
     private ProblemDetail problem(HttpStatus status, String title, String detail) {

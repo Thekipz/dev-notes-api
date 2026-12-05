@@ -21,7 +21,8 @@
 **Decision:** Stateless REST optimistic locking backed by JPA `@Version`, exposed as HTTP `ETag` and enforced via `If-Match`.
 
 - Missing `If-Match` on `PUT /api/notes/{id}` or `POST /api/notes/{id}/revisions/{rev}/restore` -> `428 Precondition Required`.
-- Stale `If-Match` or concurrent JPA commit collision -> `412 Precondition Failed`.
+- Optional `If-Match` on `DELETE /api/notes/{id}`: omitted header skips version check; if provided, must match current strong `ETag` (blank, weak `W/`, unparseable, or stale -> `412 Precondition Failed`).
+- Stale, weak (`W/"..."`), unparseable `If-Match`, or concurrent JPA commit collision -> `412 Precondition Failed`.
 
 **Tradeoff vs. Google Docs-style co-editing:**
 - True multi-cursor editing requires stateful WebSockets/SSE, OT/CRDT merge algorithms (e.g., Yjs/Automerge), presence tracking, and pub-sub fanout—a major architectural shift away from a stateless REST API.
@@ -41,12 +42,12 @@
 
 **Decision:** Stateless HS256 JWT authentication using Spring Security's OAuth2 Resource Server (`NimbusJwtEncoder` / `NimbusJwtDecoder`) with Flyway-seeded users and teams (`V2__seed_data.sql`).
 
-| Visibility | Read | Edit / Restore Revision | Change Visibility / Delete / Undelete |
-| :--- | :--- | :--- | :--- |
-| `PRIVATE` | Owner only (`404` for others) | Owner only | Owner only |
-| `TEAM` | Same team (`404` for other teams) | Same team | Owner only (`403` for teammates) |
-| `PUBLIC` | All authenticated users | Owner's team (`403` for other teams) | Owner only (`403` for non-owners) |
+| Visibility | Read | Edit / Restore Revision | Change Visibility / Delete | Undelete |
+| :--- | :--- | :--- | :--- | :--- |
+| `PRIVATE` | Owner only (`404` for others) | Owner only | Owner only | Owner only (`404` for others) |
+| `TEAM` | Same team (`404` for other teams) | Same team | Owner only (`403` for teammates) | Owner only (`404` for non-owners) |
+| `PUBLIC` | All authenticated users | Owner's team (`403` for other teams) | Owner only (`403` for non-owners) | Owner only (`404` for non-owners) |
 
-**Security invariant:** Unreadable notes return `404 Not Found` rather than `403 Forbidden` to prevent leaking private or cross-team note IDs. Only the owner may alter a note's `visibility`, preventing a teammate from flipping a `TEAM` note to `PRIVATE` and locking out its creator.
+**Security invariant:** Unreadable notes (and `POST /undelete` calls by any non-owner, including teammates on `TEAM` notes and non-owners on `PUBLIC` notes) return `404 Not Found` rather than `403 Forbidden` to prevent leaking private, cross-team, or deleted note IDs. Only the owner may alter a note's `visibility`, preventing a teammate from flipping a `TEAM` note to `PRIVATE` and locking out its creator.
 
 **Deferred for production:** OIDC/SSO integration, refresh/revocation tokens, per-note cross-team ACL shares (`note_shares`), and user/team administration endpoints.
