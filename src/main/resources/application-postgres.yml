@@ -1,0 +1,11 @@
+# Activate with: --spring.profiles.active=postgres
+# Also add runtime dependency: org.postgresql:postgresql and org.flywaydb:flyway-database-postgresql
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/devnotes}
+    driver-class-name: org.postgresql.Driver
+    username: ${DB_USERNAME:devnotes}
+    password: ${DB_PASSWORD:devnotes}
+  h2:
+    console:
+      enabled: false
